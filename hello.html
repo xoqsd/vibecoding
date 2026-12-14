@@ -26,8 +26,16 @@
   <main>
     <h1>중앙고등학교 바이브코딩 시작!</h1>
     <p>내 이름: [길나율]</p>
-    <button onclick="document.getElementById('message').textContent='오늘도 신나게'">오늘의 각오</button>
+    <button id="resolve" onclick="document.getElementById('message').textContent='경험치 파밍 고고우'">오늘의 각오</button>
     <p id="message"></p>
   </main>
 </body>
 </html>
+<script>
+  let count = 0;
+  document.getElementById('resolve').addEventListener('click', () => {
+    count++;
+    document.getElementById('message').textContent =
+      `오늘도 1% 성장! 누른 횟수: ${count}회`;
+  });
+</script>
