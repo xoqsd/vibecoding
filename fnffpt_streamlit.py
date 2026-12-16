@@ -220,7 +220,7 @@ def path_length(points: list[tuple[float, float]]) -> float:
     )
 
 
-def fireworks_markup() -> str:
+def fireworks_markup(start_delay: float = 0.0) -> str:
     particles: list[str] = []
     colors = ("#ff4757", "#ffa502", "#2ed573", "#1e90ff", "#a55eea", "#ff6b81", "#ffd32a")
     for burst in range(3):
@@ -232,7 +232,7 @@ def fireworks_markup() -> str:
             dx = math.cos(angle) * distance
             dy = math.sin(angle) * distance
             color = colors[random_index(len(colors))]
-            delay = burst * 0.12
+            delay = start_delay + burst * 0.12
             particles.append(
                 f'<i style="left:{origin_x}%;top:{origin_y}%;--dx:{dx:.1f}px;'
                 f'--dy:{dy:.1f}px;--color:{color};animation-delay:{delay:.2f}s"></i>'
@@ -250,7 +250,10 @@ def wheel_html(
     width, height = 420, 450
     center_x, center_y, radius = 210, 225, 175
     slice_angle = math.tau / len(entries)
-    segments: list[str] = []
+    sectors: list[str] = []
+    labels: list[str] = []
+    winner_sector = ""
+    winner_label = ""
     for index, name in enumerate(entries):
         start = -math.pi / 2 + index * slice_angle
         end = start + slice_angle
@@ -260,12 +263,43 @@ def wheel_html(
         end_y = center_y + radius * math.sin(end)
         large_arc = 1 if slice_angle > math.pi else 0
         selected = index == winner_index
-        segments.append(
-            f'<path d="M {center_x} {center_y} L {start_x:.2f} {start_y:.2f} '
-            f'A {radius} {radius} 0 {large_arc} 1 {end_x:.2f} {end_y:.2f} Z" '
-            f'fill="{WHEEL_COLORS[index % len(WHEEL_COLORS)]}" '
-            f'stroke="#fff" stroke-width="{4 if selected else 2}"/>'
+        path_data = (
+            f"M {center_x} {center_y} L {start_x:.2f} {start_y:.2f} "
+            f"A {radius} {radius} 0 {large_arc} 1 {end_x:.2f} {end_y:.2f} Z"
         )
+        color = WHEEL_COLORS[index % len(WHEEL_COLORS)]
+        if selected:
+            middle = start + slice_angle / 2
+            offset_x = math.cos(middle) * 10
+            offset_y = math.sin(middle) * 10
+            group_transform = (
+                f'transform="translate({offset_x:.2f} {offset_y:.2f}) '
+                f'translate({center_x} {center_y}) scale(1.075) '
+                f'translate(-{center_x} -{center_y})"'
+            )
+            group_class = ""
+            group_style = ""
+            if animate:
+                group_class = 'class="winner-sector-group expanding"'
+                group_style = (
+                    f'style="--offset-x:{offset_x:.2f}px;--offset-y:{offset_y:.2f}px"'
+                )
+                group_transform = 'transform="translate(0 0)"'
+            else:
+                group_class = 'class="winner-sector-group"'
+                group_style = (
+                    f'style="--offset-x:{offset_x:.2f}px;--offset-y:{offset_y:.2f}px"'
+                )
+            winner_sector = (
+                f"<g {group_class} {group_style} {group_transform}>"
+                f'<path d="{path_data}" fill="{color}" stroke="#fff" stroke-width="3"/>'
+                f'<path class="winner-shine" d="{path_data}" fill="#fff"/>'
+                "</g>"
+            )
+        else:
+            sectors.append(
+                f'<path d="{path_data}" fill="{color}" stroke="#fff" stroke-width="2"/>'
+            )
 
         middle = start + slice_angle / 2
         text_x = center_x + radius * 0.67 * math.cos(middle)
@@ -273,11 +307,21 @@ def wheel_html(
         label = name if len(name) <= 12 else f"{name[:11]}…"
         text_rotation = math.degrees(middle + math.pi / 2)
         font_size = max(8, min(18, (2 * math.pi * radius / len(entries)) * 0.55))
-        segments.append(
+        label_markup = (
             f'<text x="{text_x:.2f}" y="{text_y:.2f}" '
             f'transform="rotate({text_rotation:.2f} {text_x:.2f} {text_y:.2f})" '
             f'text-anchor="middle" dominant-baseline="middle" fill="#fff" '
             f'font-size="{font_size:.1f}" font-weight="700">{html.escape(label)}</text>'
+        )
+        if selected:
+            winner_label = label_markup
+        else:
+            labels.append(label_markup)
+
+    if winner_sector:
+        winner_sector = winner_sector.replace(
+            "</g>",
+            f"{winner_label}</g>",
         )
 
     if animate and winner_index is not None:
@@ -289,7 +333,7 @@ def wheel_html(
             f'<g transform="rotate({rotation:.2f} {center_x} {center_y})">'
         )
 
-    celebration = fireworks_markup() if fireworks else ""
+    celebration = fireworks_markup(5.2) if fireworks else ""
     return f"""<!doctype html>
 <html lang="ko">
 <head>
@@ -302,10 +346,17 @@ def wheel_html(
   .pointer {{ fill: #24294b; }}
   @keyframes spin {{ from {{ transform: rotate(0deg); }} to {{ transform: rotate(var(--final-rotation)); }} }}
   .wheel {{ transform-box: view-box; transform-origin: 50% 50%; animation: spin 5.2s cubic-bezier(.12,.75,.2,1) forwards; }}
+  .winner-sector-group {{ transform-box: view-box; transform-origin: 50% 50%; }}
+  .winner-sector-group.expanding {{ animation: winner-expand 750ms cubic-bezier(.2,.8,.2,1) 5.2s forwards; }}
+  @keyframes winner-expand {{ to {{ transform: translate(var(--offset-x),var(--offset-y)) scale(1.075); }} }}
+  .winner-shine {{ opacity: 0; animation: winner-pulse 1.8s ease-in-out infinite; }}
+  .winner-sector-group.expanding .winner-shine {{ animation-delay: 5.95s; }}
+  @keyframes winner-pulse {{ 0%,100% {{ opacity: 0; }} 50% {{ opacity: .88; }} }}
   .fireworks {{ position: absolute; inset: 20px 0; overflow: hidden; pointer-events: none; }}
-  .fireworks i {{ position: absolute; width: 8px; height: 8px; border-radius: 2px; background: var(--color); animation: burst 1.35s cubic-bezier(.15,.55,.35,1) forwards; }}
+  .fireworks i {{ position: absolute; width: 8px; height: 8px; border-radius: 2px; background: var(--color); box-shadow: 0 0 8px var(--color); animation: burst 1.35s cubic-bezier(.15,.55,.35,1) forwards; }}
   @keyframes burst {{ 0% {{ opacity: 0; transform: translate(0,0) scale(.3); }} 12% {{ opacity: 1; }} 100% {{ opacity: 0; transform: translate(var(--dx),var(--dy)) scale(.05) rotate(180deg); }} }}
-  @media (prefers-reduced-motion: reduce) {{ .wheel {{ animation-duration: .01ms; }} .fireworks i {{ animation-duration: .01ms; }} }}
+  @keyframes winner-pop {{ 0% {{ opacity: 0; transform: scale(.65) translateY(8px); }} 70% {{ transform: scale(1.12); }} 100% {{ opacity: 1; transform: scale(1) translateY(0); }} }}
+  @media (prefers-reduced-motion: reduce) {{ .wheel,.winner-sector-group.expanding {{ animation-duration: .01ms; }} .winner-shine {{ animation: none; }} .fireworks i {{ animation-duration: .01ms; }} }}
 </style>
 </head>
 <body>
@@ -313,7 +364,9 @@ def wheel_html(
   <svg viewBox="0 0 {width} {height}" role="img" aria-label="참가자 룰렛">
     <path class="pointer" d="M 191 14 L 229 14 L 210 48 Z"/>
     {wheel_transform}
-      {"".join(segments)}
+      {"".join(sectors)}
+      {winner_sector}
+      {"".join(labels)}
       <circle cx="{center_x}" cy="{center_y}" r="11" fill="#fff"/>
     </g>
   </svg>
@@ -412,7 +465,7 @@ def ladder_html(
         )
     svg_parts.append("</svg>")
 
-    celebration = fireworks_markup() if fireworks else ""
+    celebration = fireworks_markup(3.0) if fireworks else ""
     svg_markup = "".join(svg_parts)
     return f"""<!doctype html>
 <html lang="ko">
@@ -429,7 +482,7 @@ def ladder_html(
   @keyframes draw-path {{ to {{ stroke-dashoffset: 0; }} }}
   @keyframes pulse-color {{ 0%,100% {{ stroke: #e64c75; }} 50% {{ stroke: #fff; }} }}
   .fireworks {{ position: absolute; inset: 10px 0; overflow: hidden; pointer-events: none; }}
-  .fireworks i {{ position: absolute; width: 8px; height: 8px; border-radius: 2px; background: var(--color); animation: burst 1.35s cubic-bezier(.15,.55,.35,1) forwards; }}
+  .fireworks i {{ position: absolute; width: 8px; height: 8px; border-radius: 2px; background: var(--color); box-shadow: 0 0 8px var(--color); animation: burst 1.35s cubic-bezier(.15,.55,.35,1) forwards; }}
   @keyframes burst {{ 0% {{ opacity: 0; transform: translate(0,0) scale(.3); }} 12% {{ opacity: 1; }} 100% {{ opacity: 0; transform: translate(var(--dx),var(--dy)) scale(.05) rotate(180deg); }} }}
   @media (prefers-reduced-motion: reduce) {{ .drawing {{ animation-duration: .01ms; }} .selected {{ animation: none; }} .fireworks i {{ animation-duration: .01ms; }} }}
 </style>
@@ -525,13 +578,100 @@ def render_outcome_inputs() -> None:
 def main() -> None:
     st.set_page_config(page_title="룰렛·사다리 뽑기", page_icon="🎯", layout="wide")
     initialize_state()
+    is_ladder = st.session_state["draw_mode"] == "사다리타기"
+    app_width = "1280px" if is_ladder else "980px"
     st.markdown(
-        """
+        f"""
         <style>
-          .block-container { max-width: 1280px; padding-top: 2rem; }
-          h1 { text-align: center; }
-          .subtitle { text-align: center; color: #666b80; margin: -.5rem 0 1.5rem; }
-          .winner-name { color: #e64c75; font-size: 2rem; font-weight: 800; text-align: center; }
+          .stApp {{ background: #f4f6fb; color: #20233a; }}
+          .block-container {{ max-width: {app_width}; padding: 32px 16px 3rem; }}
+          h1 {{ margin: 0 0 8px; text-align: center; font-size: clamp(1.7rem, 5vw, 2.4rem); }}
+          .subtitle {{ text-align: center; color: #666b80; margin: 0 0 24px; }}
+          div[data-testid="stVerticalBlockBorderWrapper"] {{
+            border: 1px solid #e4e7f0 !important;
+            border-radius: 20px !important;
+            background: #fff !important;
+            box-shadow: 0 8px 28px rgb(34 42 79 / 6%);
+          }}
+          div[data-testid="stVerticalBlockBorderWrapper"] > div {{ padding: 24px !important; }}
+          .panel-heading {{ margin: 0 0 16px; font-size: 1.15rem; font-weight: 700; }}
+          .count-label {{ padding-top: 10px; font-weight: 700; }}
+          div[data-testid="stTextInput"] label,
+          div[data-testid="stNumberInput"] label {{ color: #666b80; font-size: .88rem; font-weight: 700; }}
+          input {{ border-radius: 10px !important; }}
+          div[data-testid="stButton"] > button {{
+            min-height: 42px;
+            border-radius: 10px;
+            font-weight: 700;
+            transition: transform 120ms ease, background 120ms ease;
+          }}
+          div[data-testid="stButton"] > button:active {{ transform: translateY(1px); }}
+          button[data-testid="stBaseButton-primary"] {{
+            color: #fff !important;
+            border-color: #5965d8 !important;
+            background: #5965d8 !important;
+          }}
+          button[data-testid="stBaseButton-primary"]:hover {{
+            border-color: #4854c5 !important;
+            background: #4854c5 !important;
+          }}
+          button[data-testid="stBaseButton-secondary"] {{
+            color: #303b83 !important;
+            border-color: transparent !important;
+            background: #eef0ff !important;
+          }}
+          button[data-testid="stBaseButton-secondary"]:hover {{ background: #e1e5ff !important; }}
+          div[data-testid="stRadio"] > label {{ display: none; }}
+          div[data-testid="stRadio"] div[role="radiogroup"] {{
+            display: flex;
+            gap: 8px;
+            margin-bottom: 18px;
+            padding: 5px;
+            border-radius: 12px;
+            background: #f1f2f8;
+          }}
+          div[data-testid="stRadio"] div[role="radiogroup"] label {{
+            flex: 1;
+            justify-content: center;
+            margin: 0;
+            padding: 9px 12px;
+            border-radius: 9px;
+            color: #555b76;
+            background: transparent;
+            font-weight: 700;
+          }}
+          div[data-testid="stRadio"] div[role="radiogroup"] label:has(input:checked) {{
+            color: #303b83;
+            background: #fff;
+            box-shadow: 0 2px 8px rgb(34 42 79 / 10%);
+          }}
+          div[data-testid="stRadio"] div[role="radiogroup"] label > div:first-child {{ display: none; }}
+          .result-caption {{ margin: 16px 0 4px; color: #424a70; font-size: 1.1rem; font-weight: 700; }}
+          .winner-name {{
+            min-height: 2.8rem;
+            color: #e64c75;
+            font-size: clamp(1.7rem, 6vw, 2.5rem);
+            font-weight: 800;
+            line-height: 1.15;
+            text-align: center;
+          }}
+          .winner-result-pop {{ animation: winner-pop 500ms cubic-bezier(.2,.8,.2,1) 5.2s both; }}
+          .ladder-hint {{ margin: 0 0 12px; color: #666b80; font-size: .88rem; text-align: center; }}
+          .ladder-results-heading {{ margin: 20px 0 12px; padding-top: 16px; border-top: 1px solid #e8eaf2; }}
+          .ladder-results-heading strong {{ font-size: 1rem; }}
+          .ladder-results-heading p {{ margin: 6px 0 0; color: #666b80; font-size: .9rem; }}
+          @keyframes winner-pop {{
+            0% {{ opacity: 0; transform: scale(.65) translateY(8px); }}
+            70% {{ transform: scale(1.12); }}
+            100% {{ opacity: 1; transform: scale(1) translateY(0); }}
+          }}
+          @media (max-width: 720px) {{
+            .block-container {{ padding: 24px 12px 2rem; }}
+            div[data-testid="stVerticalBlockBorderWrapper"] > div {{ padding: 18px !important; }}
+            .block-container > div[data-testid="stVerticalBlock"] > div[data-testid="stHorizontalBlock"] {{
+              flex-direction: column !important;
+            }}
+          }}
         </style>
         """,
         unsafe_allow_html=True,
@@ -541,139 +681,156 @@ def main() -> None:
         '<p class="subtitle">참가자와 결과를 설정하고 원하는 방식으로 뽑아보세요.</p>',
         unsafe_allow_html=True,
     )
-    st.radio(
-        "뽑기 방식",
-        ("룰렛", "사다리타기"),
-        horizontal=True,
-        key="draw_mode",
-        on_change=mode_changed,
-        label_visibility="collapsed",
-    )
 
-    is_ladder = st.session_state["draw_mode"] == "사다리타기"
     settings_column, game_column = st.columns(
-        (0.65, 1.35) if is_ladder else (1.05, 0.95),
+        (0.65, 1.35) if is_ladder else (1, 0.9),
         gap="large",
     )
 
     with settings_column:
-        st.subheader("참가자 설정")
-        count_column, add_column, remove_column = st.columns((1.3, 0.9, 0.9))
-        with count_column:
-            st.number_input(
-                "참가자 수",
-                min_value=MIN_PARTICIPANTS,
-                max_value=MAX_PARTICIPANTS,
-                step=1,
-                key="participant_count",
-                on_change=count_changed,
+        with st.container(border=True):
+            st.markdown('<div class="panel-heading">참가자 설정</div>', unsafe_allow_html=True)
+            count_column, number_column, add_column, remove_column = st.columns(
+                (1.2, 0.9, 0.8, 0.8), gap="small"
             )
-        with add_column:
-            st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
-            st.button(
-                "＋ 추가",
-                on_click=add_participant,
-                disabled=st.session_state["participant_count"] >= MAX_PARTICIPANTS,
-                use_container_width=True,
-            )
-        with remove_column:
-            st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
-            st.button(
-                "－ 감소",
-                on_click=remove_participant,
-                disabled=st.session_state["participant_count"] <= MIN_PARTICIPANTS,
-                use_container_width=True,
-            )
-        st.caption(f"참가자는 {MIN_PARTICIPANTS}~{MAX_PARTICIPANTS}명까지 설정할 수 있습니다.")
-        render_name_inputs()
+            with count_column:
+                st.markdown('<div class="count-label">참가자 수</div>', unsafe_allow_html=True)
+            with number_column:
+                st.number_input(
+                    "참가자 수",
+                    min_value=MIN_PARTICIPANTS,
+                    max_value=MAX_PARTICIPANTS,
+                    step=1,
+                    key="participant_count",
+                    on_change=count_changed,
+                    label_visibility="collapsed",
+                )
+            with add_column:
+                st.button(
+                    "＋ 추가",
+                    on_click=add_participant,
+                    disabled=st.session_state["participant_count"] >= MAX_PARTICIPANTS,
+                    use_container_width=True,
+                )
+            with remove_column:
+                st.button(
+                    "－ 감소",
+                    on_click=remove_participant,
+                    disabled=st.session_state["participant_count"] <= MIN_PARTICIPANTS,
+                    use_container_width=True,
+                )
+            render_name_inputs()
 
-        if is_ladder:
-            st.divider()
-            st.subheader("사다리 결과 입력")
-            st.caption("각 참가자 칸에 도착할 결과를 하나씩 입력하세요.")
-            render_outcome_inputs()
-
-    with game_column:
-        st.subheader("룰렛" if not is_ladder else "사다리타기")
-        if not is_ladder:
-            if st.button("룰렛 돌리기", type="primary", use_container_width=True):
-                spin_wheel()
-
-            winner_index = st.session_state["winner_index"]
-            animate = st.session_state["animate_wheel"]
-            fireworks = st.session_state["wheel_fireworks"]
-            rotation = st.session_state["wheel_rotation"]
-            st.session_state["animate_wheel"] = False
-            st.session_state["wheel_fireworks"] = False
-            components.html(
-                wheel_html(
-                    display_names(),
-                    winner_index,
-                    rotation,
-                    animate,
-                    fireworks,
-                ),
-                height=460,
-                scrolling=False,
-            )
-            if winner_index is not None:
-                st.markdown("### 당첨 결과")
+            if is_ladder:
                 st.markdown(
-                    f'<div class="winner-name">{html.escape(display_names()[winner_index])}</div>',
+                    '<div class="ladder-results-heading"><strong>사다리 결과 입력</strong>'
+                    '<p>각 참가자 칸에 도착할 결과를 하나씩 입력하세요.</p></div>',
                     unsafe_allow_html=True,
                 )
-        else:
-            st.caption("참가자 이름 버튼을 누르면 해당 경로가 강조됩니다.")
-            names = display_names()
-            for start in range(0, len(names), 4):
-                columns = st.columns(min(4, len(names) - start))
-                for offset, column in enumerate(columns):
-                    index = start + offset
-                    with column:
-                        st.button(
-                            names[index],
-                            key=f"select_ladder_{index}",
-                            type=(
-                                "primary"
-                                if st.session_state["selected_ladder_index"] == index
-                                else "secondary"
-                            ),
-                            on_click=select_ladder_participant,
-                            args=(index,),
-                            use_container_width=True,
-                        )
+                render_outcome_inputs()
 
-            if st.button(
-                "다시하기" if st.session_state["ladder_has_run"] else "사다리 타기",
-                type="primary",
-                use_container_width=True,
-            ):
-                run_ladder()
-            if st.session_state["ladder_error"]:
-                st.error(st.session_state["ladder_error"])
-
-            animate = st.session_state["animate_ladder"]
-            fireworks = st.session_state["ladder_fireworks"]
-            st.session_state["animate_ladder"] = False
-            st.session_state["ladder_fireworks"] = False
-            components.html(
-                ladder_html(
-                    names,
-                    st.session_state["ladder_results"],
-                    st.session_state["ladder_rungs"] or [],
-                    st.session_state["ladder_paths"],
-                    st.session_state["selected_ladder_index"],
-                    animate,
-                    fireworks,
-                ),
-                height=470,
-                scrolling=True,
+    with game_column:
+        with st.container(border=True):
+            st.radio(
+                "뽑기 방식",
+                ("룰렛", "사다리타기"),
+                horizontal=True,
+                key="draw_mode",
+                on_change=mode_changed,
+                label_visibility="collapsed",
             )
 
-            if st.session_state["ladder_has_run"] and st.session_state["ladder_paths"]:
-                st.markdown("#### 사다리 결과")
-                for index, (_, destination) in enumerate(st.session_state["ladder_paths"]):
-                    st.write(f"{names[index]} → {st.session_state['ladder_results'][destination].strip()}")
+            if not is_ladder:
+                animate = st.session_state["animate_wheel"]
+                fireworks = st.session_state["wheel_fireworks"]
+                rotation = st.session_state["wheel_rotation"]
+                winner_index = st.session_state["winner_index"]
+                st.session_state["animate_wheel"] = False
+                st.session_state["wheel_fireworks"] = False
+                components.html(
+                    wheel_html(
+                        display_names(),
+                        winner_index,
+                        rotation,
+                        animate,
+                        fireworks,
+                    ),
+                    height=460,
+                    scrolling=False,
+                )
+                st.button(
+                    "룰렛 돌리기",
+                    type="primary",
+                    on_click=spin_wheel,
+                    use_container_width=True,
+                )
+                if winner_index is not None:
+                    animation_class = "winner-result-pop" if animate else ""
+                    st.markdown(
+                        '<p class="result-caption">당첨 결과:</p>'
+                        f'<div class="winner-name {animation_class}">'
+                        f'{html.escape(display_names()[winner_index])}</div>',
+                        unsafe_allow_html=True,
+                    )
+            else:
+                names = display_names()
+                st.markdown(
+                    '<p class="ladder-hint">위쪽 참가자 이름을 누르면 해당 경로가 강조됩니다.</p>',
+                    unsafe_allow_html=True,
+                )
+                for start in range(0, len(names), 4):
+                    columns = st.columns(min(4, len(names) - start))
+                    for offset, column in enumerate(columns):
+                        index = start + offset
+                        with column:
+                            st.button(
+                                names[index],
+                                key=f"select_ladder_{index}",
+                                type=(
+                                    "primary"
+                                    if st.session_state["selected_ladder_index"] == index
+                                    else "secondary"
+                                ),
+                                on_click=select_ladder_participant,
+                                args=(index,),
+                                use_container_width=True,
+                            )
+
+                animate = st.session_state["animate_ladder"]
+                fireworks = st.session_state["ladder_fireworks"]
+                st.session_state["animate_ladder"] = False
+                st.session_state["ladder_fireworks"] = False
+                components.html(
+                    ladder_html(
+                        names,
+                        st.session_state["ladder_results"],
+                        st.session_state["ladder_rungs"] or [],
+                        st.session_state["ladder_paths"],
+                        st.session_state["selected_ladder_index"],
+                        animate,
+                        fireworks,
+                    ),
+                    height=470,
+                    scrolling=True,
+                )
+                st.button(
+                    "다시하기" if st.session_state["ladder_has_run"] else "사다리 타기",
+                    type="primary",
+                    on_click=run_ladder,
+                    use_container_width=True,
+                )
+                if st.session_state["ladder_error"]:
+                    st.error(st.session_state["ladder_error"])
+                if st.session_state["ladder_has_run"] and st.session_state["ladder_paths"]:
+                    st.markdown(
+                        '<p class="result-caption">사다리 결과:</p>',
+                        unsafe_allow_html=True,
+                    )
+                    for index, (_, destination) in enumerate(st.session_state["ladder_paths"]):
+                        st.write(
+                            f"{names[index]} → "
+                            f"{st.session_state['ladder_results'][destination].strip()}"
+                        )
 
 
 if __name__ == "__main__":
