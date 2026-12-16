@@ -80,13 +80,24 @@ def initialize_state() -> None:
         if key not in state:
             state[key] = value
 
+    names = list(state["participant_names"])
+    outcomes = list(state["ladder_results"][: len(names)])
+    outcomes.extend(["통과"] * (len(names) - len(outcomes)))
+    if state["uses_default_results"]:
+        outcomes = [outcome or "통과" for outcome in outcomes]
+        if "꽝" not in outcomes:
+            outcomes[random_index(len(names))] = "꽝"
+    state["participant_names"] = names
+    state["ladder_results"] = outcomes
+    state["participant_count"] = len(names)
+
     for index, name in enumerate(state["participant_names"]):
         name_key = f"participant_name_{index}"
         if name_key not in state:
             state[name_key] = name
     for index, outcome in enumerate(state["ladder_results"]):
         result_key = f"ladder_result_{index}"
-        if result_key not in state:
+        if state["uses_default_results"] or result_key not in state:
             state[result_key] = outcome
 
 
@@ -97,25 +108,37 @@ def resize_participants(count: int) -> None:
     outcomes = list(state["ladder_results"])
     previous_count = len(names)
 
+    for index in range(min(previous_count, len(outcomes))):
+        result_key = f"ladder_result_{index}"
+        if result_key in state:
+            outcomes[index] = state[result_key]
+
     if count > previous_count:
         names.extend([""] * (count - previous_count))
-        outcomes.extend(["통과"] * (count - previous_count))
-        for index in range(previous_count, count):
-            state[f"participant_name_{index}"] = ""
-            state[f"ladder_result_{index}"] = outcomes[index]
     elif count < previous_count:
         names = names[:count]
-        outcomes = outcomes[:count]
         for index in range(count, previous_count):
             state.pop(f"participant_name_{index}", None)
             state.pop(f"ladder_result_{index}", None)
 
-    if state["uses_default_results"] and "꽝" not in outcomes:
-        outcomes[random_index(count)] = "꽝"
+    outcomes = outcomes[:count]
+    outcomes.extend(["통과"] * (count - len(outcomes)))
+    for index in range(previous_count, count):
+        outcomes[index] = "통과"
+        state[f"participant_name_{index}"] = ""
+
+    if state["uses_default_results"]:
+        outcomes = [outcome or "통과" for outcome in outcomes]
+        if "꽝" not in outcomes:
+            outcomes[random_index(count)] = "꽝"
 
     state["participant_names"] = names
     state["ladder_results"] = outcomes
     state["participant_count"] = count
+    for index, outcome in enumerate(outcomes):
+        result_key = f"ladder_result_{index}"
+        if state["uses_default_results"] or index >= previous_count or result_key not in state:
+            state[result_key] = outcome
     reset_round()
 
 
@@ -247,8 +270,8 @@ def wheel_html(
     animate: bool,
     fireworks: bool,
 ) -> str:
-    width, height = 420, 450
-    center_x, center_y, radius = 210, 225, 175
+    width, height = 460, 490
+    center_x, center_y, radius = 230, 245, 207
     slice_angle = math.tau / len(entries)
     sectors: list[str] = []
     labels: list[str] = []
@@ -362,7 +385,7 @@ def wheel_html(
 <body>
 <div class="frame">
   <svg viewBox="0 0 {width} {height}" role="img" aria-label="참가자 룰렛">
-    <path class="pointer" d="M 191 14 L 229 14 L 210 48 Z"/>
+    <path class="pointer" d="M 211 9 L 249 9 L 230 40 Z"/>
     {wheel_transform}
       {"".join(sectors)}
       {winner_sector}
@@ -440,6 +463,7 @@ def ladder_html(
             selected_style = ""
         svg_parts.append(
             f'<path d="{svg_path(points)}" fill="none" class="{selected_class}" '
+            'stroke="#e64c75" '
             f'stroke-width="6" stroke-linecap="round" stroke-linejoin="round" '
             f'style="{selected_style}"/>'
         )
@@ -480,7 +504,7 @@ def ladder_html(
   .selected {{ stroke: #e64c75; animation: pulse-color 1.5s ease-in-out infinite; }}
   .selected.drawing {{ animation: draw-path 3s ease-out forwards, pulse-color 1.5s ease-in-out 3s infinite; }}
   @keyframes draw-path {{ to {{ stroke-dashoffset: 0; }} }}
-  @keyframes pulse-color {{ 0%,100% {{ stroke: #e64c75; }} 50% {{ stroke: #fff; }} }}
+  @keyframes pulse-color {{ 0%,100% {{ stroke: #e64c75; }} 50% {{ stroke: #f8dbe2; }} }}
   .fireworks {{ position: absolute; inset: 10px 0; overflow: hidden; pointer-events: none; }}
   .fireworks i {{ position: absolute; width: 8px; height: 8px; border-radius: 2px; background: var(--color); box-shadow: 0 0 8px var(--color); animation: burst 1.35s cubic-bezier(.15,.55,.35,1) forwards; }}
   @keyframes burst {{ 0% {{ opacity: 0; transform: translate(0,0) scale(.3); }} 12% {{ opacity: 1; }} 100% {{ opacity: 0; transform: translate(var(--dx),var(--dy)) scale(.05) rotate(180deg); }} }}
@@ -683,7 +707,7 @@ def main() -> None:
     )
 
     settings_column, game_column = st.columns(
-        (0.65, 1.35) if is_ladder else (1, 0.9),
+        (0.65, 1.35) if is_ladder else (0.95, 1.05),
         gap="large",
     )
 
@@ -755,7 +779,7 @@ def main() -> None:
                         animate,
                         fireworks,
                     ),
-                    height=460,
+                    height=500,
                     scrolling=False,
                 )
                 st.button(
@@ -775,7 +799,7 @@ def main() -> None:
             else:
                 names = display_names()
                 st.markdown(
-                    '<p class="ladder-hint">위쪽 참가자 이름을 누르면 해당 경로가 강조됩니다.</p>',
+                    '<p class="ladder-hint">참가자 이름 버튼을 누르면 해당 경로가 강조됩니다.</p>',
                     unsafe_allow_html=True,
                 )
                 for start in range(0, len(names), 4):
