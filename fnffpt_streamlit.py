@@ -3,6 +3,7 @@ from __future__ import annotations
 import html
 import math
 import secrets
+from pathlib import Path
 from typing import Any
 
 import streamlit as st
@@ -22,6 +23,10 @@ WHEEL_COLORS = (
     "#5965d8",
 )
 LADDER_COLORS = ("#e64c75", "#5965d8", "#13a89e", "#e09b2d", "#8c63d8", "#3283b8")
+interactive_ladder = components.declare_component(
+    "vibecoding_interactive_ladder",
+    path=str(Path(__file__).parent / "ladder_component"),
+)
 
 
 def random_index(count: int) -> int:
@@ -48,6 +53,7 @@ def reset_round() -> None:
     state["animate_ladder"] = False
     state["ladder_fireworks"] = False
     state["ladder_error"] = ""
+    state["ladder_widget_generation"] += 1
 
 
 def initialize_state() -> None:
@@ -75,6 +81,7 @@ def initialize_state() -> None:
         "animate_ladder": False,
         "ladder_fireworks": False,
         "ladder_error": "",
+        "ladder_widget_generation": 0,
     }
     for key, value in defaults.items():
         if key not in state:
@@ -177,6 +184,7 @@ def mode_changed() -> None:
     state["animate_ladder"] = False
     state["ladder_fireworks"] = False
     state["ladder_error"] = ""
+    state["ladder_widget_generation"] += 1
 
 
 def display_names() -> list[str]:
@@ -246,19 +254,19 @@ def path_length(points: list[tuple[float, float]]) -> float:
 def fireworks_markup(start_delay: float = 0.0) -> str:
     particles: list[str] = []
     colors = ("#ff4757", "#ffa502", "#2ed573", "#1e90ff", "#a55eea", "#ff6b81", "#ffd32a")
-    for burst in range(3):
-        origin_x = (20, 50, 80)[burst]
-        origin_y = 45
-        for index in range(20):
-            angle = math.tau * index / 20
-            distance = 55 + random_index(66)
+    origins = ((25, 38), (50, 26), (75, 38))
+    particle_count = 18
+    for burst, (origin_x, origin_y) in enumerate(origins):
+        for index in range(particle_count):
+            angle = math.tau * index / particle_count - math.pi / 2
+            distance = 72 + random_index(15)
             dx = math.cos(angle) * distance
             dy = math.sin(angle) * distance
-            color = colors[random_index(len(colors))]
-            delay = start_delay + burst * 0.12
+            color = colors[(burst * 2 + index % 2) % len(colors)]
+            delay = start_delay + burst * 0.22
             particles.append(
                 f'<i style="left:{origin_x}%;top:{origin_y}%;--dx:{dx:.1f}px;'
-                f'--dy:{dy:.1f}px;--color:{color};animation-delay:{delay:.2f}s"></i>'
+                f'--dy:{dy:.1f}px;--color:{color};--delay:{delay:.2f}s"></i>'
             )
     return f'<div class="fireworks" aria-hidden="true">{"".join(particles)}</div>'
 
@@ -375,9 +383,9 @@ def wheel_html(
   .winner-shine {{ opacity: 0; animation: winner-pulse 1.8s ease-in-out infinite; }}
   .winner-sector-group.expanding .winner-shine {{ animation-delay: 5.95s; }}
   @keyframes winner-pulse {{ 0%,100% {{ opacity: 0; }} 50% {{ opacity: .88; }} }}
-  .fireworks {{ position: absolute; inset: 20px 0; overflow: hidden; pointer-events: none; }}
-  .fireworks i {{ position: absolute; width: 8px; height: 8px; border-radius: 2px; background: var(--color); box-shadow: 0 0 8px var(--color); animation: burst 1.35s cubic-bezier(.15,.55,.35,1) forwards; }}
-  @keyframes burst {{ 0% {{ opacity: 0; transform: translate(0,0) scale(.3); }} 12% {{ opacity: 1; }} 100% {{ opacity: 0; transform: translate(var(--dx),var(--dy)) scale(.05) rotate(180deg); }} }}
+  .fireworks {{ position: absolute; z-index: 5; inset: 0; overflow: hidden; pointer-events: none; }}
+  .fireworks i {{ position: absolute; width: 7px; height: 7px; border-radius: 50%; background: var(--color); box-shadow: 0 0 8px var(--color); animation: burst 1.35s cubic-bezier(.15,.55,.35,1) var(--delay) both; }}
+  @keyframes burst {{ 0% {{ opacity: 0; transform: translate(-50%,-50%) translate(0,0) scale(.25) rotate(0); }} 12% {{ opacity: 1; }} 100% {{ opacity: 0; transform: translate(-50%,-50%) translate(var(--dx),var(--dy)) scale(0) rotate(180deg); }} }}
   @keyframes winner-pop {{ 0% {{ opacity: 0; transform: scale(.65) translateY(8px); }} 70% {{ transform: scale(1.12); }} 100% {{ opacity: 1; transform: scale(1) translateY(0); }} }}
   @media (prefers-reduced-motion: reduce) {{ .wheel,.winner-sector-group.expanding {{ animation-duration: .01ms; }} .winner-shine {{ animation: none; }} .fireworks i {{ animation-duration: .01ms; }} }}
 </style>
@@ -408,11 +416,11 @@ def ladder_html(
     animate: bool,
     fireworks: bool,
 ) -> str:
-    width = max(720, (len(names) - 1) * 110 + 120)
+    width = max(720, len(names) * 110)
     height = 440
-    top_y, bottom_y, margin_x = 62.0, height - 58.0, 60.0
-    spacing = (width - margin_x * 2) / (len(names) - 1)
-    x_positions = [margin_x + spacing * index for index in range(len(names))]
+    top_y, bottom_y = 62.0, height - 58.0
+    spacing = width / len(names)
+    x_positions = [spacing * (index + 0.5) for index in range(len(names))]
     row_count = len(rungs)
 
     svg_parts = [
@@ -453,13 +461,13 @@ def ladder_html(
         points, _ = ladder_path(selected_index, rungs, x_positions, top_y, bottom_y)
         length = path_length(points)
         if animate:
-            selected_class = "selected drawing"
+            selected_class = "selected-path drawing"
             selected_style = (
                 f"stroke-dasharray:{length:.1f};stroke-dashoffset:{length:.1f};"
                 "animation-delay:3s,3s"
             )
         else:
-            selected_class = "selected"
+            selected_class = "selected-path"
             selected_style = ""
         svg_parts.append(
             f'<path d="{svg_path(points)}" fill="none" class="{selected_class}" '
@@ -471,16 +479,19 @@ def ladder_html(
     for index, name in enumerate(names):
         x = x_positions[index]
         safe_name = html.escape(name if len(name) <= 18 else f"{name[:17]}…")
-        safe_outcome = html.escape(outcomes[index] if outcomes[index].strip() else f"결과 {index + 1}")
+        safe_outcome = html.escape(
+            outcomes[index].strip() or f"결과 {index + 1}"
+        )
+        accessible_name = html.escape(f"{name} 경로 강조")
         is_selected = index == selected_index
         svg_parts.append(
+            f'<g class="participant-name{" selected" if is_selected else ""}" '
+            f'data-participant-index="{index}" role="button" tabindex="0" '
+            f'aria-label="{accessible_name}">'
             f'<rect x="{x - spacing * .43:.2f}" y="12" width="{spacing * .86:.2f}" '
-            f'height="28" rx="8" fill="{"#fff0f3" if is_selected else "transparent"}"/>'
-        )
-        svg_parts.append(
+            f'height="28" rx="8"/>'
             f'<text x="{x:.2f}" y="26" text-anchor="middle" dominant-baseline="middle" '
-            f'fill="{"#c52b51" if is_selected else "#303650"}" '
-            f'font-size="14" font-weight="600">{safe_name}</text>'
+            f'font-size="14" font-weight="600">{safe_name}</text></g>'
         )
         svg_parts.append(
             f'<text x="{x:.2f}" y="{height - 24}" text-anchor="middle" '
@@ -490,38 +501,7 @@ def ladder_html(
     svg_parts.append("</svg>")
 
     celebration = fireworks_markup(3.0) if fireworks else ""
-    svg_markup = "".join(svg_parts)
-    return f"""<!doctype html>
-<html lang="ko">
-<head>
-<meta charset="utf-8">
-<style>
-  * {{ box-sizing: border-box; }}
-  body {{ margin: 0; font-family: sans-serif; overflow: hidden; }}
-  .scroll {{ width: 100%; height: {height}px; overflow-x: auto; overflow-y: hidden; position: relative; }}
-  svg {{ display: block; max-width: none; }}
-  .drawing {{ animation: draw-path 3s ease-out forwards; }}
-  .selected {{ stroke: #e64c75; animation: pulse-color 1.5s ease-in-out infinite; }}
-  .selected.drawing {{ animation: draw-path 3s ease-out forwards, pulse-color 1.5s ease-in-out 3s infinite; }}
-  @keyframes draw-path {{ to {{ stroke-dashoffset: 0; }} }}
-  @keyframes pulse-color {{ 0%,100% {{ stroke: #e64c75; }} 50% {{ stroke: #f8dbe2; }} }}
-  .fireworks {{ position: absolute; inset: 10px 0; overflow: hidden; pointer-events: none; }}
-  .fireworks i {{ position: absolute; width: 8px; height: 8px; border-radius: 2px; background: var(--color); box-shadow: 0 0 8px var(--color); animation: burst 1.35s cubic-bezier(.15,.55,.35,1) forwards; }}
-  @keyframes burst {{ 0% {{ opacity: 0; transform: translate(0,0) scale(.3); }} 12% {{ opacity: 1; }} 100% {{ opacity: 0; transform: translate(var(--dx),var(--dy)) scale(.05) rotate(180deg); }} }}
-  @media (prefers-reduced-motion: reduce) {{ .drawing {{ animation-duration: .01ms; }} .selected {{ animation: none; }} .fireworks i {{ animation-duration: .01ms; }} }}
-</style>
-</head>
-<body>
-<div class="scroll">{svg_markup}{celebration}</div>
-</body>
-</html>"""
-
-
-def select_ladder_participant(index: int) -> None:
-    state = st.session_state
-    if state["ladder_rungs"] is None:
-        state["ladder_rungs"] = create_ladder_rungs(len(state["participant_names"]))
-    state["selected_ladder_index"] = index
+    return f'<div class="scroll">{"".join(svg_parts)}{celebration}</div>'
 
 
 def run_ladder() -> None:
@@ -535,9 +515,9 @@ def run_ladder() -> None:
         state["ladder_rungs"] = create_ladder_rungs(len(state["participant_names"]))
     rungs = state["ladder_rungs"]
     names = display_names()
-    width = max(720, (len(names) - 1) * 110 + 120)
-    spacing = (width - 120) / (len(names) - 1)
-    x_positions = [60 + spacing * index for index in range(len(names))]
+    width = max(720, len(names) * 110)
+    spacing = width / len(names)
+    x_positions = [spacing * (index + 0.5) for index in range(len(names))]
     state["ladder_paths"] = [
         ladder_path(index, rungs, x_positions, 62.0, 382.0)
         for index in range(len(names))
@@ -547,6 +527,7 @@ def run_ladder() -> None:
     state["ladder_error"] = ""
     state["animate_ladder"] = True
     state["ladder_fireworks"] = True
+    state["ladder_widget_generation"] += 1
 
 
 def spin_wheel() -> None:
@@ -619,14 +600,17 @@ def main() -> None:
           }}
           div[data-testid="stVerticalBlockBorderWrapper"] > div {{ padding: 24px !important; }}
           .panel-heading {{ margin: 0 0 16px; font-size: 1.15rem; font-weight: 700; }}
-          .count-label {{ padding-top: 10px; font-weight: 700; }}
+          .count-label {{ padding-top: 10px; font-weight: 700; white-space: nowrap; }}
           div[data-testid="stTextInput"] label,
           div[data-testid="stNumberInput"] label {{ color: #666b80; font-size: .88rem; font-weight: 700; }}
           input {{ border-radius: 10px !important; }}
           div[data-testid="stButton"] > button {{
             min-height: 42px;
+            padding-right: 8px;
+            padding-left: 8px;
             border-radius: 10px;
             font-weight: 700;
+            white-space: nowrap;
             transition: transform 120ms ease, background 120ms ease;
           }}
           div[data-testid="stButton"] > button:active {{ transform: translateY(1px); }}
@@ -707,7 +691,7 @@ def main() -> None:
     )
 
     settings_column, game_column = st.columns(
-        (0.65, 1.35) if is_ladder else (0.95, 1.05),
+        (0.8, 1.2) if is_ladder else (0.95, 1.05),
         gap="large",
     )
 
@@ -799,33 +783,15 @@ def main() -> None:
             else:
                 names = display_names()
                 st.markdown(
-                    '<p class="ladder-hint">참가자 이름 버튼을 누르면 해당 경로가 강조됩니다.</p>',
+                    '<p class="ladder-hint">사다리 위쪽 이름을 클릭하면 해당 경로가 강조됩니다.</p>',
                     unsafe_allow_html=True,
                 )
-                for start in range(0, len(names), 4):
-                    columns = st.columns(min(4, len(names) - start))
-                    for offset, column in enumerate(columns):
-                        index = start + offset
-                        with column:
-                            st.button(
-                                names[index],
-                                key=f"select_ladder_{index}",
-                                type=(
-                                    "primary"
-                                    if st.session_state["selected_ladder_index"] == index
-                                    else "secondary"
-                                ),
-                                on_click=select_ladder_participant,
-                                args=(index,),
-                                use_container_width=True,
-                            )
-
                 animate = st.session_state["animate_ladder"]
                 fireworks = st.session_state["ladder_fireworks"]
                 st.session_state["animate_ladder"] = False
                 st.session_state["ladder_fireworks"] = False
-                components.html(
-                    ladder_html(
+                selected_index = interactive_ladder(
+                    markup=ladder_html(
                         names,
                         st.session_state["ladder_results"],
                         st.session_state["ladder_rungs"] or [],
@@ -835,8 +801,19 @@ def main() -> None:
                         fireworks,
                     ),
                     height=470,
-                    scrolling=True,
+                    key=f"interactive_ladder_{st.session_state['ladder_widget_generation']}",
                 )
+                if (
+                    isinstance(selected_index, int)
+                    and not isinstance(selected_index, bool)
+                    and 0 <= selected_index < len(names)
+                    and selected_index != st.session_state["selected_ladder_index"]
+                ):
+                    if st.session_state["ladder_rungs"] is None:
+                        st.session_state["ladder_rungs"] = create_ladder_rungs(len(names))
+                    st.session_state["selected_ladder_index"] = selected_index
+                    st.rerun()
+
                 st.button(
                     "다시하기" if st.session_state["ladder_has_run"] else "사다리 타기",
                     type="primary",
